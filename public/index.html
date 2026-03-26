@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlashShare — Connect</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.socket.io/4.6.1/socket.io.min.js"></script>
+  <style>
+    /* ── Reset & Variables ── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0a0a0f;
+      --surface:   #111118;
+      --border:    #1e1e2e;
+      --accent:    #00e5ff;
+      --accent2:   #7c3aed;
+      --success:   #00ffaa;
+      --warn:      #ffb300;
+      --danger:    #ff4757;
+      --text:      #e8e8f0;
+      --muted:     #5a5a72;
+      --radius:    12px;
+      --font-mono: 'Space Mono', monospace;
+      --font-sans: 'Syne', sans-serif;
+    }
+
+    html { font-size: 16px; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      overflow-x: hidden;
+    }
+
+    /* ── Background grid ── */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(var(--border) 1px, transparent 1px),
+        linear-gradient(90deg, var(--border) 1px, transparent 1px);
+      background-size: 48px 48px;
+      opacity: 0.35;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── Glow blobs ── */
+    .blob {
+      position: fixed;
+      border-radius: 50%;
+      filter: blur(120px);
+      opacity: 0.12;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .blob-1 { width: 500px; height: 500px; background: var(--accent2); top: -150px; left: -150px; }
+    .blob-2 { width: 400px; height: 400px; background: var(--accent);  bottom: -100px; right: -100px; }
+
+    /* ── Main layout ── */
+    main {
+      position: relative;
+      z-index: 1;
+      width: min(480px, 96vw);
+      padding: 48px 0 64px;
+      display: flex;
+      flex-direction: column;
+      gap: 32px;
+    }
+
+    /* ── Logo / Header ── */
+    .header {
+      text-align: center;
+    }
+    .logo-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .logo-icon {
+      width: 40px; height: 40px;
+      background: linear-gradient(135deg, var(--accent2), var(--accent));
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px;
+    }
+    .logo-text {
+      font-size: 1.6rem;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+    }
+    .logo-text span { color: var(--accent); }
+    .tagline {
+      color: var(--muted);
+      font-size: 0.875rem;
+      font-family: var(--font-mono);
+      letter-spacing: 0.05em;
+    }
+
+    /* ── Card ── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      transition: border-color 0.3s;
+    }
+    .card.pulse-border { border-color: var(--accent); }
+
+    /* ── Section label ── */
+    .section-label {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.15em;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .section-label::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    /* ── Status dot ── */
+    .status-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      font-family: var(--font-mono);
+    }
+    .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex-shrink: 0;
+    }
+    .dot.online  { background: var(--success); box-shadow: 0 0 6px var(--success); animation: pulse 2s infinite; }
+    .dot.waiting { background: var(--warn);    box-shadow: 0 0 6px var(--warn); animation: pulse 2s infinite; }
+    .dot.error   { background: var(--danger);  box-shadow: 0 0 6px var(--danger); }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; } 50% { opacity: 0.4; }
+    }
+
+    /* ── Code input ── */
+    .input-row {
+      display: flex;
+      gap: 10px;
+      margin-top: 16px;
+    }
+    .code-input {
+      flex: 1;
+      background: var(--bg);
+      border: 1.5px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: 0.3em;
+      text-align: center;
+      text-transform: uppercase;
+      padding: 12px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    .code-input::placeholder { color: var(--muted); letter-spacing: 0.1em; font-size: 1rem; }
+    .code-input:focus { border-color: var(--accent); }
+
+    .btn {
+      padding: 12px 22px;
+      border-radius: 8px;
+      border: none;
+      font-family: var(--font-sans);
+      font-weight: 600;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: all 0.2s;
+      white-space: nowrap;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent2), var(--accent));
+      color: #fff;
+    }
+    .btn-primary:hover { opacity: 0.88; transform: translateY(-1px); }
+    .btn-primary:active { transform: translateY(0); }
+    .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+    .btn-ghost {
+      background: transparent;
+      border: 1.5px solid var(--border);
+      color: var(--text);
+    }
+    .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* ── Connected banner ── */
+    .connected-banner {
+      display: none;
+      background: linear-gradient(135deg, rgba(0,255,170,0.08), rgba(0,229,255,0.06));
+      border: 1px solid rgba(0,255,170,0.25);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+      font-size: 0.88rem;
+      align-items: center;
+      gap: 12px;
+    }
+    .connected-banner.show { display: flex; }
+    .connected-banner .device-name {
+      font-weight: 700;
+      color: var(--success);
+    }
+
+    /* ── Drop zone ── */
+    .drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 40px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.25s;
+      position: relative;
+      overflow: hidden;
+    }
+    .drop-zone:hover, .drop-zone.drag-over {
+      border-color: var(--accent);
+      background: rgba(0,229,255,0.04);
+    }
+    .drop-zone input[type="file"] {
+      position: absolute; inset: 0; opacity: 0; cursor: pointer;
+    }
+    .drop-icon { font-size: 2.5rem; margin-bottom: 12px; display: block; }
+    .drop-label { font-size: 0.9rem; color: var(--muted); }
+    .drop-label strong { color: var(--text); }
+    .drop-hint { font-size: 0.75rem; color: var(--muted); margin-top: 4px; font-family: var(--font-mono); }
+
+    /* ── Transfer queue ── */
+    .transfer-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .transfer-item {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .transfer-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      gap: 8px;
+    }
+    .transfer-name {
+      font-size: 0.82rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 260px;
+    }
+    .transfer-size {
+      font-size: 0.72rem;
+      font-family: var(--font-mono);
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .progress-bar {
+      height: 4px;
+      background: var(--border);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent2), var(--accent));
+      border-radius: 2px;
+      transition: width 0.1s linear;
+      width: 0%;
+    }
+    .transfer-status {
+      font-size: 0.7rem;
+      font-family: var(--font-mono);
+      color: var(--muted);
+      margin-top: 4px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .transfer-status .done { color: var(--success); }
+    .transfer-status .fail { color: var(--danger); }
+
+    /* ── Receive zone ── */
+    .receive-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .receive-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.82rem;
+      gap: 10px;
+    }
+    .receive-item .file-info {
+      display: flex; align-items: center; gap: 10px; overflow: hidden;
+    }
+    .receive-icon { font-size: 1.4rem; flex-shrink: 0; }
+    .receive-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .receive-meta { font-size: 0.7rem; color: var(--muted); font-family: var(--font-mono); }
+    .btn-download {
+      padding: 6px 14px;
+      font-size: 0.75rem;
+      flex-shrink: 0;
+    }
+    .receive-progress {
+      height: 3px;
+      background: var(--border);
+      border-radius: 2px;
+      overflow: hidden;
+      margin-top: 4px;
+    }
+    .receive-progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent2), var(--accent));
+      width: 0%;
+      transition: width 0.1s linear;
+    }
+
+    /* ── Empty state ── */
+    .empty-state {
+      text-align: center;
+      padding: 24px 0;
+      color: var(--muted);
+      font-size: 0.82rem;
+      font-family: var(--font-mono);
+    }
+
+    /* ── Toast ── */
+    #toast-container {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 999;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: flex-end;
+    }
+    .toast {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 0.82rem;
+      font-family: var(--font-mono);
+      max-width: 300px;
+      animation: slideUp 0.3s ease;
+      transition: opacity 0.3s;
+    }
+    .toast.success { border-left: 3px solid var(--success); }
+    .toast.error   { border-left: 3px solid var(--danger); }
+    .toast.info    { border-left: 3px solid var(--accent); }
+    @keyframes slideUp {
+      from { transform: translateY(20px); opacity: 0; }
+      to   { transform: translateY(0);    opacity: 1; }
+    }
+
+    /* ── Footer ── */
+    footer {
+      position: relative;
+      z-index: 1;
+      text-align: center;
+      font-size: 0.72rem;
+      font-family: var(--font-mono);
+      color: var(--muted);
+      padding-bottom: 32px;
+    }
+
+    /* ── Transitions for sections ── */
+    .hidden { display: none !important; }
+    .fade-in { animation: fadeIn 0.3s ease; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+
+  <main>
+
+    <!-- Header -->
+    <div class="header">
+      <div class="logo-wrap">
+        <div class="logo-icon">⚡</div>
+        <div class="logo-text">Flash<span>Share</span></div>
+      </div>
+      <div class="tagline">// cross-network file relay</div>
+    </div>
+
+    <!-- Step 1: Connect -->
+    <div class="card" id="connect-card">
+      <div class="section-label">01 // connect to device</div>
+
+      <div class="status-row" id="socket-status">
+        <span class="dot" id="socket-dot"></span>
+        <span id="socket-status-text">Connecting to relay server…</span>
+      </div>
+
+      <div class="input-row">
+        <input
+          type="text"
+          class="code-input"
+          id="session-code"
+          placeholder="ABC123"
+          maxlength="6"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button class="btn btn-primary" id="connect-btn" disabled>
+          Connect
+        </button>
+      </div>
+
+      <div style="margin-top:10px; font-size:0.75rem; color:var(--muted); font-family:var(--font-mono);">
+        Enter the 6-character code shown on the FlashShare app.
+      </div>
+    </div>
+
+    <!-- Connected Banner -->
+    <div class="connected-banner" id="connected-banner">
+      <span style="font-size:1.4rem">📱</span>
+      <div>
+        Connected to <span class="device-name" id="device-name-label">Android Device</span>
+        <div style="font-size:0.72rem; color:var(--muted); font-family:var(--font-mono); margin-top:2px;" id="session-id-label"></div>
+      </div>
+      <button class="btn btn-ghost" style="margin-left:auto; padding:6px 14px; font-size:0.78rem;" id="disconnect-btn">
+        Disconnect
+      </button>
+    </div>
+
+    <!-- Step 2: Send Files -->
+    <div class="card hidden" id="send-card">
+      <div class="section-label">02 // send files</div>
+
+      <div class="drop-zone" id="drop-zone">
+        <input type="file" id="file-input" multiple />
+        <span class="drop-icon">📤</span>
+        <div class="drop-label"><strong>Drop files here</strong> or click to browse</div>
+        <div class="drop-hint">any file type · no size limit (chunked)</div>
+      </div>
+
+      <div class="transfer-list" id="transfer-list">
+        <div class="empty-state" id="send-empty">No files queued yet.</div>
+      </div>
+    </div>
+
+    <!-- Step 3: Receive Files -->
+    <div class="card hidden" id="receive-card">
+      <div class="section-label">03 // received files</div>
+      <div class="receive-list" id="receive-list">
+        <div class="empty-state" id="receive-empty">Waiting for files from device…</div>
+      </div>
+    </div>
+
+  </main>
+
+  <footer>FlashShare &copy; 2025 — End-to-end relay · No storage on server</footer>
+
+  <div id="toast-container"></div>
+
+  <script>
+    // ── Config ───────────────────────────────────────────────────────────────
+    const SERVER_URL = window.location.origin; // Same origin in production
+    const CHUNK_SIZE = 256 * 1024; // 256 KB per chunk
+
+    // ── State ────────────────────────────────────────────────────────────────
+    let socket = null;
+    let currentSession = null;
+    let isConnected = false;
+
+    // Receive buffers: transferId → { fileName, fileSize, mimeType, chunks: [] }
+    const receiveBuffers = new Map();
+
+    // ── DOM refs ─────────────────────────────────────────────────────────────
+    const socketDot      = document.getElementById("socket-dot");
+    const socketStatusTxt= document.getElementById("socket-status-text");
+    const sessionCodeEl  = document.getElementById("session-code");
+    const connectBtn     = document.getElementById("connect-btn");
+    const connectedBanner= document.getElementById("connected-banner");
+    const deviceNameLabel= document.getElementById("device-name-label");
+    const sessionIdLabel = document.getElementById("session-id-label");
+    const disconnectBtn  = document.getElementById("disconnect-btn");
+    const sendCard       = document.getElementById("send-card");
+    const receiveCard    = document.getElementById("receive-card");
+    const dropZone       = document.getElementById("drop-zone");
+    const fileInput      = document.getElementById("file-input");
+    const transferList   = document.getElementById("transfer-list");
+    const sendEmpty      = document.getElementById("send-empty");
+    const receiveList    = document.getElementById("receive-list");
+    const receiveEmpty   = document.getElementById("receive-empty");
+
+    // ── Toast ─────────────────────────────────────────────────────────────────
+    function toast(msg, type = "info", duration = 4000) {
+      const el = document.createElement("div");
+      el.className = `toast ${type}`;
+      el.textContent = msg;
+      document.getElementById("toast-container").appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = "0";
+        setTimeout(() => el.remove(), 300);
+      }, duration);
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+    function formatBytes(b) {
+      if (b < 1024) return `${b} B`;
+      if (b < 1024 ** 2) return `${(b / 1024).toFixed(1)} KB`;
+      if (b < 1024 ** 3) return `${(b / 1024 ** 2).toFixed(1)} MB`;
+      return `${(b / 1024 ** 3).toFixed(2)} GB`;
+    }
+
+    function getFileIcon(name) {
+      const ext = name.split(".").pop().toLowerCase();
+      if (["jpg","jpeg","png","gif","webp","svg"].includes(ext)) return "🖼️";
+      if (["mp4","mkv","avi","mov","webm"].includes(ext)) return "🎥";
+      if (["mp3","wav","flac","aac","ogg"].includes(ext)) return "🎵";
+      if (["pdf"].includes(ext)) return "📄";
+      if (["zip","rar","7z","tar","gz"].includes(ext)) return "📦";
+      if (["apk"].includes(ext)) return "📱";
+      if (["doc","docx","txt","md"].includes(ext)) return "📝";
+      return "📁";
+    }
+
+    function randomTransferId() {
+      return Math.random().toString(36).slice(2, 10);
+    }
+
+    function setSocketStatus(state) {
+      socketDot.className = "dot " + state;
+      if (state === "online")       socketStatusTxt.textContent = "Relay server connected";
+      else if (state === "waiting") socketStatusTxt.textContent = "Connecting to relay server…";
+      else if (state === "error")   socketStatusTxt.textContent = "Connection lost — retrying…";
+    }
+
+    // ── Socket setup ──────────────────────────────────────────────────────────
+    function initSocket() {
+      socket = io(SERVER_URL, {
+        transports: ["websocket"],
+        reconnectionAttempts: 10,
+        reconnectionDelay: 2000,
+      });
+
+      socket.on("connect", () => {
+        setSocketStatus("online");
+        connectBtn.disabled = false;
+        toast("Relay server connected", "success", 2500);
+      });
+
+      socket.on("disconnect", () => {
+        setSocketStatus("error");
+        connectBtn.disabled = true;
+        if (isConnected) {
+          toast("Lost connection to relay server", "error");
+          handleDisconnect();
+        }
+      });
+
+      socket.on("connect_error", () => {
+        setSocketStatus("error");
+      });
+
+      // ── Session events ──────────────────────────────────────────────────
+      socket.on("join-error", (data) => {
+        toast(`❌ ${data.message}`, "error");
+        connectBtn.disabled = false;
+        connectBtn.textContent = "Connect";
+      });
+
+      socket.on("session-joined", (data) => {
+        isConnected = true;
+        currentSession = data.sessionId;
+
+        connectedBanner.classList.add("show", "fade-in");
+        deviceNameLabel.textContent = data.deviceName || "Android Device";
+        sessionIdLabel.textContent  = `session: ${data.sessionId}`;
+
+        sendCard.classList.remove("hidden");
+        sendCard.classList.add("fade-in");
+        receiveCard.classList.remove("hidden");
+        receiveCard.classList.add("fade-in");
+
+        toast(`✅ Connected to ${data.deviceName}`, "success");
+      });
+
+      socket.on("session-ended", (data) => {
+        toast(`Session ended: ${data.reason}`, "info");
+        handleDisconnect();
+      });
+
+      socket.on("client-disconnected", () => {
+        toast("Peer disconnected", "info");
+      });
+
+      // ── Incoming file events ────────────────────────────────────────────
+      socket.on("file-start", (data) => {
+        receiveBuffers.set(data.transferId, {
+          fileName: data.fileName,
+          fileSize: data.fileSize,
+          mimeType: data.mimeType || "application/octet-stream",
+          totalChunks: data.totalChunks,
+          chunks: [],
+          received: 0,
+        });
+
+        receiveEmpty.classList.add("hidden");
+        const item = document.createElement("div");
+        item.className = "receive-item";
+        item.id = `recv-${data.transferId}`;
+        item.innerHTML = `
+          <div style="flex:1; overflow:hidden;">
+            <div class="file-info">
+              <span class="receive-icon">${getFileIcon(data.fileName)}</span>
+              <div style="overflow:hidden;">
+                <div class="receive-name">${escapeHtml(data.fileName)}</div>
+                <div class="receive-meta">${formatBytes(data.fileSize)} · receiving…</div>
+              </div>
+            </div>
+            <div class="receive-progress"><div class="receive-progress-fill" id="recv-fill-${data.transferId}"></div></div>
+          </div>
+        `;
+        receiveList.appendChild(item);
+      });
+
+      socket.on("file-chunk", (data) => {
+        const buf = receiveBuffers.get(data.transferId);
+        if (!buf) return;
+
+        buf.chunks[data.chunkIndex] = data.chunk;
+        buf.received++;
+        const pct = Math.round((buf.received / buf.totalChunks) * 100);
+        const fill = document.getElementById(`recv-fill-${data.transferId}`);
+        if (fill) fill.style.width = pct + "%";
+      });
+
+      socket.on("file-end", (data) => {
+        const buf = receiveBuffers.get(data.transferId);
+        if (!buf) return;
+
+        // Reassemble
+        const blob = new Blob(buf.chunks, { type: buf.mimeType });
+        const url  = URL.createObjectURL(blob);
+
+        const item = document.getElementById(`recv-${data.transferId}`);
+        if (item) {
+          item.innerHTML = `
+            <div class="file-info" style="flex:1; overflow:hidden;">
+              <span class="receive-icon">${getFileIcon(buf.fileName)}</span>
+              <div style="overflow:hidden;">
+                <div class="receive-name">${escapeHtml(buf.fileName)}</div>
+                <div class="receive-meta">${formatBytes(buf.fileSize)} · complete</div>
+              </div>
+            </div>
+            <a href="${url}" download="${escapeHtml(buf.fileName)}" class="btn btn-primary btn-download">
+              ↓ Save
+            </a>
+          `;
+        }
+
+        receiveBuffers.delete(data.transferId);
+        toast(`📥 Received: ${buf.fileName}`, "success");
+      });
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    // ── Connect / Disconnect ──────────────────────────────────────────────────
+    connectBtn.addEventListener("click", () => {
+      const code = sessionCodeEl.value.trim().toUpperCase();
+      if (code.length < 4) { toast("Enter a valid session code", "error"); return; }
+      connectBtn.disabled = true;
+      connectBtn.textContent = "Connecting…";
+      socket.emit("join-session", { sessionId: code });
+    });
+
+    disconnectBtn.addEventListener("click", () => {
+      if (socket) socket.disconnect();
+      handleDisconnect();
+    });
+
+    sessionCodeEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") connectBtn.click();
+    });
+
+    function handleDisconnect() {
+      isConnected = false;
+      currentSession = null;
+      connectedBanner.classList.remove("show");
+      sendCard.classList.add("hidden");
+      receiveCard.classList.add("hidden");
+      transferList.innerHTML = "";
+      transferList.appendChild(sendEmpty);
+      sendEmpty.classList.remove("hidden");
+      receiveList.innerHTML = "";
+      receiveList.appendChild(receiveEmpty);
+      receiveEmpty.classList.remove("hidden");
+      connectBtn.disabled = false;
+      connectBtn.textContent = "Connect";
+      sessionCodeEl.value = "";
+      receiveBuffers.clear();
+    }
+
+    // ── File Upload ───────────────────────────────────────────────────────────
+    fileInput.addEventListener("change", () => handleFiles(fileInput.files));
+
+    dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropZone.classList.add("drag-over");
+    });
+    dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag-over"));
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("drag-over");
+      handleFiles(e.dataTransfer.files);
+    });
+
+    async function handleFiles(files) {
+      if (!isConnected) { toast("Connect to a device first", "error"); return; }
+      if (!files || files.length === 0) return;
+
+      sendEmpty.classList.add("hidden");
+
+      for (const file of files) {
+        await sendFile(file);
+      }
+    }
+
+    async function sendFile(file) {
+      const transferId  = randomTransferId();
+      const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+
+      // UI item
+      const item = document.createElement("div");
+      item.className = "transfer-item";
+      item.innerHTML = `
+        <div class="transfer-header">
+          <span class="transfer-name">${getFileIcon(file.name)} ${escapeHtml(file.name)}</span>
+          <span class="transfer-size">${formatBytes(file.size)}</span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="fill-${transferId}"></div></div>
+        <div class="transfer-status">
+          <span id="status-${transferId}">Preparing…</span>
+          <span id="pct-${transferId}">0%</span>
+        </div>
+      `;
+      transferList.appendChild(item);
+
+      const fillEl   = document.getElementById(`fill-${transferId}`);
+      const statusEl = document.getElementById(`status-${transferId}`);
+      const pctEl    = document.getElementById(`pct-${transferId}`);
+
+      // Signal start
+      socket.emit("file-start", {
+        transferId,
+        fileName:    file.name,
+        fileSize:    file.size,
+        mimeType:    file.type || "application/octet-stream",
+        totalChunks,
+      });
+
+      // Read & send chunks
+      let chunkIndex = 0;
+      const reader   = file.stream().getReader();
+      let buffer     = new Uint8Array(0);
+      let bytesSent  = 0;
+
+      const startTime = Date.now();
+
+      while (true) {
+        const { value, done } = await reader.read();
+
+        if (value) {
+          // Merge into rolling buffer
+          const merged = new Uint8Array(buffer.length + value.length);
+          merged.set(buffer); merged.set(value, buffer.length);
+          buffer = merged;
+
+          while (buffer.length >= CHUNK_SIZE) {
+            const chunk = buffer.slice(0, CHUNK_SIZE);
+            buffer = buffer.slice(CHUNK_SIZE);
+            socket.emit("file-chunk", {
+              transferId, fileName: file.name, fileSize: file.size,
+              chunkIndex, totalChunks,
+              chunk: chunk.buffer,
+              mimeType: file.type || "application/octet-stream",
+            });
+            bytesSent += chunk.length;
+            chunkIndex++;
+
+            const pct = Math.min(Math.round((bytesSent / file.size) * 100), 99);
+            const elapsed = (Date.now() - startTime) / 1000;
+            const speed = elapsed > 0 ? bytesSent / elapsed : 0;
+            fillEl.style.width = pct + "%";
+            pctEl.textContent  = pct + "%";
+            statusEl.textContent = `${formatBytes(speed)}/s`;
+
+            // Yield to keep UI responsive
+            await new Promise(r => setTimeout(r, 0));
+          }
+        }
+
+        if (done) {
+          // Send remaining
+          if (buffer.length > 0) {
+            socket.emit("file-chunk", {
+              transferId, fileName: file.name, fileSize: file.size,
+              chunkIndex, totalChunks,
+              chunk: buffer.buffer,
+              mimeType: file.type || "application/octet-stream",
+            });
+          }
+
+          // Signal end
+          socket.emit("file-end", {
+            transferId,
+            fileName: file.name,
+            fileSize: file.size,
+          });
+
+          fillEl.style.width = "100%";
+          pctEl.textContent  = "100%";
+          statusEl.innerHTML = `<span class="done">✓ Sent</span>`;
+          toast(`📤 Sent: ${file.name}`, "success");
+          break;
+        }
+      }
+    }
+
+    // ── URL code auto-fill ────────────────────────────────────────────────────
+    const urlCode = new URLSearchParams(window.location.search).get("code");
+    if (urlCode) sessionCodeEl.value = urlCode.toUpperCase().slice(0, 6);
+
+    // ── Init ──────────────────────────────────────────────────────────────────
+    setSocketStatus("waiting");
+    initSocket();
+  </script>
+</body>
+</html>
